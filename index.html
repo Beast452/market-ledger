@@ -65,8 +65,26 @@
   <dialog id="saleDialog"><form class="modal" id="saleForm"><div class="modal-top"><div><h2>Add a sale</h2><p class="sub" style="margin-top:4px">Save each sale as it happens.</p></div><button class="close" type="button" id="closeDialog">×</button></div><div class="form-grid"><label class="form-full">Product name<input required name="product" placeholder="e.g. Tomatoes" autocomplete="off" /></label><label>Quantity<input required type="number" min="1" value="1" name="quantity" /></label><label>Sale price<input required type="number" min="0" step="0.01" placeholder="0.00" name="price" /></label><label>Cost per item<input required type="number" min="0" step="0.01" placeholder="0.00" name="cost" /></label><label>Payment method<select name="payment"><option>Cash</option><option>Mobile money</option><option>Card</option><option>Credit</option></select></label></div><div class="modal-actions"><button class="secondary" type="button" id="cancelDialog">Cancel</button><button class="primary" type="submit">Save sale</button></div></form></dialog>
   <dialog id="authDialog"><form class="modal" id="authForm"><div class="modal-top"><div><h2 id="authTitle">Create your account</h2><p class="sub" style="margin-top:4px">Keep your sales safe across devices.</p></div><button class="close" type="button" id="closeAuth">×</button></div><div class="form-grid"><label class="form-full">Email address<input required type="email" name="email" autocomplete="email" /></label><label class="form-full">Password<input required type="password" name="password" minlength="8" autocomplete="current-password" /></label></div><p class="sub" id="authHelp" style="margin-top:14px">Use at least 8 characters.</p><div class="modal-actions"><button class="secondary" type="button" id="switchAuth">I have an account</button><button class="primary" type="submit" id="authSubmit">Create account</button></div></form></dialog>
   <div class="notice" id="notice"></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
-    const supabase = window.supabase.createClient('https://vdxxcpyiigxtjbruuqms.supabase.co','sb_publishable_ev_Ej_Uz77VksLVTL4jnPw_WJhV6md5'); let currentUser=null, signUpMode=true;
+  <script>
+    const SUPABASE_URL = 'https://vdxxcpyiigxtjbruuqms.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_ev_Ej_Uz77VksLVTL4jnPw_WJhV6md5';
+    let supabaseClient=null, supabaseLoadPromise=null, currentUser=null, signUpMode=true;
+    async function getSupabaseClient(){
+      if(supabaseClient) return supabaseClient;
+      if(supabaseLoadPromise) return supabaseLoadPromise;
+      supabaseLoadPromise=(async()=>{
+        const sources=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1','https://unpkg.com/@supabase/supabase-js@2.117.1'];
+        for(const src of sources){
+          if(window.supabase?.createClient) break;
+          const loaded=await new Promise(resolve=>{const script=document.createElement('script');script.src=src;script.async=true;script.onload=()=>resolve(Boolean(window.supabase?.createClient));script.onerror=()=>resolve(false);document.head.appendChild(script);});
+          if(loaded) break;
+        }
+        if(!window.supabase?.createClient) throw new Error('The account service could not load. Check your internet connection and try again.');
+        supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+        return supabaseClient;
+      })().catch(error=>{supabaseLoadPromise=null;throw error;});
+      return supabaseLoadPromise;
+    }
     const storageKey = 'market-ledger-sales-v1';
     let currency = localStorage.getItem('market-ledger-currency') || 'USD';
     let sales = JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -91,13 +109,31 @@
     }
     function notify(text){const el=document.querySelector('#notice');el.textContent=text;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2500)}
     document.querySelector('#openSale').onclick=()=>dialog.showModal(); document.querySelector('#closeDialog').onclick=()=>dialog.close();document.querySelector('#cancelDialog').onclick=()=>dialog.close();
-    document.querySelector('#saleForm').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));const sale={...data,quantity:Number(data.quantity),price:Number(data.price),cost:Number(data.cost),createdAt:new Date().toISOString()};if(currentUser){const {error}=await supabase.from('sales').insert({user_id:currentUser.id,product:sale.product,quantity:sale.quantity,price:sale.price,cost:sale.cost,payment:sale.payment,sold_at:sale.createdAt});if(error){notify(error.message);return;}}sales.push(sale);save();render();e.target.reset();dialog.close();notify(currentUser?'Sale saved to your account':'Sale saved on this device');};
+    document.querySelector('#saleForm').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));const sale={...data,quantity:Number(data.quantity),price:Number(data.price),cost:Number(data.cost),createdAt:new Date().toISOString()};if(currentUser){const {error}=await supabaseClient.from('sales').insert({user_id:currentUser.id,product:sale.product,quantity:sale.quantity,price:sale.price,cost:sale.cost,payment:sale.payment,sold_at:sale.createdAt});if(error){notify(`Sale not saved to your account: ${error.message}`);return;}}sales.push(sale);save();render();e.target.reset();dialog.close();notify(currentUser?'Sale saved to your account':'Sale saved on this device');};
     document.querySelector('#currencyButton').onclick=()=>{const next=prompt('Enter a 3-letter currency code (for example USD, GHS, NGN):',currency);if(next&&/^[A-Za-z]{3}$/.test(next.trim())){currency=next.trim().toUpperCase();localStorage.setItem('market-ledger-currency',currency);render();}};
     document.querySelector('#clearSales').onclick=()=>{if(sales.length&&confirm('Clear all saved sales?')){sales=[];save();render();notify('Sales data cleared');}};
     document.querySelector('#exportData').onclick=()=>{if(!sales.length){notify('Add a sale before exporting');return;}const lines=['Product,Quantity,Price,Cost,Payment,Date',...sales.map(s=>[s.product,s.quantity,s.price,s.cost,s.payment,s.createdAt].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.download='market-sales.csv';a.click();URL.revokeObjectURL(a.href);};
     document.querySelector('#settings').onclick=()=>document.querySelector('#currencyButton').click();
-    async function loadCloudSales(){const {data,error}=await supabase.from('sales').select('product,quantity,price,cost,payment,sold_at').order('sold_at',{ascending:false});if(error){notify('Could not load your cloud sales');return;}sales=data.map(s=>({...s,createdAt:s.sold_at}));save();render();}
-    const authDialog=document.querySelector('#authDialog'),authButton=document.querySelector('#authButton');authButton.onclick=async()=>{if(currentUser){await supabase.auth.signOut();currentUser=null;authButton.textContent='Create account';notify('Signed out');return;}authDialog.showModal()};document.querySelector('#closeAuth').onclick=()=>authDialog.close();document.querySelector('#switchAuth').onclick=()=>{signUpMode=!signUpMode;document.querySelector('#authTitle').textContent=signUpMode?'Create your account':'Welcome back';document.querySelector('#authSubmit').textContent=signUpMode?'Create account':'Sign in';document.querySelector('#switchAuth').textContent=signUpMode?'I have an account':'Create an account'};document.querySelector('#authForm').onsubmit=async e=>{e.preventDefault();const {email,password}=Object.fromEntries(new FormData(e.target));const result=signUpMode?await supabase.auth.signUp({email,password}):await supabase.auth.signInWithPassword({email,password});if(result.error){notify(result.error.message);return;}if(signUpMode&&!result.data.session){notify('Check your email to confirm your account');return;}currentUser=result.data.user;authButton.textContent='Sign out';authDialog.close();await loadCloudSales();notify('Account connected');};supabase.auth.getUser().then(({data})=>{currentUser=data.user;if(currentUser){authButton.textContent='Sign out';loadCloudSales()}});
+    async function loadCloudSales(){const {data,error}=await supabaseClient.from('sales').select('product,quantity,price,cost,payment,sold_at').order('sold_at',{ascending:false});if(error){notify('Could not load your cloud sales');return;}sales=data.map(s=>({...s,createdAt:s.sold_at}));save();render();}
+    const authDialog=document.querySelector('#authDialog'),authButton=document.querySelector('#authButton');
+    authButton.onclick=async()=>{if(currentUser){await supabaseClient.auth.signOut();currentUser=null;authButton.textContent='Create account';notify('Signed out');return;}authDialog.showModal()};
+    document.querySelector('#closeAuth').onclick=()=>authDialog.close();
+    document.querySelector('#switchAuth').onclick=()=>{signUpMode=!signUpMode;document.querySelector('#authTitle').textContent=signUpMode?'Create your account':'Welcome back';document.querySelector('#authSubmit').textContent=signUpMode?'Create account':'Sign in';document.querySelector('#switchAuth').textContent=signUpMode?'I have an account':'Create an account'};
+    document.querySelector('#authForm').onsubmit=async e=>{
+      e.preventDefault();
+      const {email,password}=Object.fromEntries(new FormData(e.target));
+      const button=document.querySelector('#authSubmit');
+      button.disabled=true;
+      try{
+        const client=await getSupabaseClient();
+        const result=signUpMode?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+        if(result.error){notify(result.error.message);return;}
+        if(signUpMode&&!result.data.session){notify('Check your email to confirm your account');return;}
+        currentUser=result.data.user;authButton.textContent='Sign out';authDialog.close();await loadCloudSales();notify('Account connected');
+      }catch(error){notify(error?.message||'Could not connect to the account service.');}
+      finally{button.disabled=false;}
+    };
+    getSupabaseClient().then(client=>client.auth.getUser()).then(({data})=>{currentUser=data.user;if(currentUser){authButton.textContent='Sign out';loadCloudSales();}}).catch(()=>{});
     document.querySelectorAll('[data-section]').forEach(button=>button.onclick=()=>{document.querySelectorAll('[data-section]').forEach(item=>item.classList.remove('active'));button.classList.add('active');document.querySelector('#'+button.dataset.section).scrollIntoView({behavior:'smooth',block:'start'});});
     document.querySelector('#todayText').textContent=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date()); render();
   </script>
