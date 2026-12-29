@@ -1,0 +1,9 @@
+{
+  "name": "Market Ledger",
+  "short_name": "Ledger",
+  "description": "Track market sales, profits, and best-selling products.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f7f8fc",
+  "theme_color": "#211848"
+}
