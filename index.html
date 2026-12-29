@@ -76,12 +76,19 @@
         const sources=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1','https://unpkg.com/@supabase/supabase-js@2.117.1'];
         for(const src of sources){
           if(window.supabase?.createClient) break;
-          const loaded=await new Promise(resolve=>{const script=document.createElement('script');script.src=src;script.async=true;script.onload=()=>resolve(Boolean(window.supabase?.createClient));script.onerror=()=>resolve(false);document.head.appendChild(script);});
+          const loaded=await new Promise(resolve=>{const script=document.createElement('script');let settled=false;const finish=ok=>{if(settled)return;settled=true;clearTimeout(timer);resolve(ok);};const timer=setTimeout(()=>finish(false),6000);script.src=src;script.async=true;script.onload=()=>finish(Boolean(window.supabase?.createClient));script.onerror=()=>finish(false);document.head.appendChild(script);});
           if(loaded) break;
         }
-        if(!window.supabase?.createClient) throw new Error('The account service could not load. Check your internet connection and try again.');
-        supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-        return supabaseClient;
+        if(window.supabase?.createClient){
+          supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+          return supabaseClient;
+        }
+        try{
+          const sdk=await import('https://esm.sh/@supabase/supabase-js@2.117.1');
+          supabaseClient=sdk.createClient(SUPABASE_URL,SUPABASE_KEY);
+          return supabaseClient;
+        }catch{}
+        throw new Error('The account service could not load. Check your internet connection and try again.');
       })().catch(error=>{supabaseLoadPromise=null;throw error;});
       return supabaseLoadPromise;
     }
